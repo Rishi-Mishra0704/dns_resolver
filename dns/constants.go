@@ -19,3 +19,8 @@ const (
 	TypeSOA   uint16 = 6
 	TypeAAAA  uint16 = 28
 )
+
+const (
+	HeaderSize   = 12
+	QuestionTail = 4 // type + class after a question's name
+)
