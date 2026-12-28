@@ -3,6 +3,7 @@ package dns
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"net"
 	"strings"
 	"time"
@@ -10,9 +11,8 @@ import (
 
 func BuildQuery(id uint16, name string) []byte {
 	buf := make([]byte, 12, 512)
-	binary.BigEndian.PutUint16(buf[0:], id)   // id
-	binary.BigEndian.PutUint16(buf[2:], 1<<8) // id
-	binary.BigEndian.PutUint16(buf[4:], 1)    // one question
+	binary.BigEndian.PutUint16(buf[0:], id) // id
+	binary.BigEndian.PutUint16(buf[4:], 1)  // one question
 
 	for _, label := range strings.Split(name, ".") {
 		buf = append(buf, byte(len(label)))
@@ -39,13 +39,49 @@ func SendQuery(addr string, query []byte) ([]byte, error) {
 	reply := make([]byte, 512)
 
 	n, err := conn.Read(reply)
-
 	if err != nil {
 		return nil, err
 	}
 	reply = reply[:n]
 
-	if n < 12 {
+	if !bytes.Equal(reply[0:min(n, 2)], query[0:2]) {
+		return nil, ErrIDMismatch
+	}
+
+	h, err := ParseHeader(reply) // also rejects anything under 12 bytes
+	if err != nil {
+		return nil, err
+	}
+	if h.Truncated() {
+		return sendTCP(addr, query) // cut short: ask again over TCP
+	}
+	return reply, nil
+}
+
+func sendTCP(addr string, query []byte) ([]byte, error) {
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(2 * time.Second))
+
+	msg := binary.BigEndian.AppendUint16(nil, uint16(len(query)))
+	msg = append(msg, query...)
+	if _, err := conn.Write(msg); err != nil {
+		return nil, err
+	}
+
+	var size [2]byte
+	if _, err := io.ReadFull(conn, size[:]); err != nil {
+		return nil, err
+	}
+	reply := make([]byte, binary.BigEndian.Uint16(size[:]))
+	if _, err := io.ReadFull(conn, reply); err != nil {
+		return nil, err
+	}
+
+	if len(reply) < HeaderSize {
 		return nil, ErrMessageTooShort
 	}
 	if !bytes.Equal(reply[0:2], query[0:2]) {
