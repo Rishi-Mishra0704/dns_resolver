@@ -1,110 +1,188 @@
 package dns
 
 import (
+	"encoding/binary"
 	"math/rand/v2"
 	"net"
+	"strings"
 )
 
-func Resolve(name string) (net.IP, error) {
-	steps := 0
-	return resolve(name, &steps)
+type Result struct {
+	Records []Record
+	RCode   uint16 // 0 = ok, 3 = name doesn't exist
+	TTL     uint32 // seconds we can cache this
 }
 
-func resolve(name string, steps *int) (net.IP, error) {
-	servers := []string{RootServer}
+func Resolve(name string, qtype uint16) (Result, error) {
+	steps := 0
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	return resolve(name, qtype, &steps)
+}
+
+func resolve(name string, qtype uint16, steps *int) (Result, error) {
+	zone, servers := zones.closest(name)
+
+	var chain []Record // CNAMEs followed so far
+
 	for *steps < MaxSteps {
 		*steps++
-		m, err := ask(servers, name)
+		m, err := ask(servers, name, qtype)
 		if err != nil {
-			return nil, err
+			return Result{}, err
 		}
-		if m.Header.RCode() == 3 {
-			return nil, ErrNameNotFound
+
+		// got the records
+		found, aliases, last := m.follow(name, qtype)
+		chain = append(chain, aliases...)
+		if len(found) > 0 {
+			records := append(chain, found...)
+			return Result{Records: records, TTL: minTTL(records)}, nil
 		}
-		if ip := m.AnswerIP(); ip != nil {
-			return ip, nil
+
+		// name doesn't exist, or has no record of this type
+		if m.Header.RCode() == RCodeNameError || m.hasSOA() {
+			return Result{Records: chain, RCode: m.Header.RCode(), TTL: m.negativeTTL()}, nil
 		}
-		if target := m.CNAME(); target != "" {
-			name, servers = target, []string{RootServer}
-			continue
-		}
-		if ips := m.GlueIPs(); len(ips) > 0 {
-			servers = servers[:0]
-			for _, ip := range ips {
-				servers = append(servers, ip.String())
-			}
+
+		// alias to somewhere else: back to the root
+		// 2. the alias part
+		if last != name {
+			name = last
+			zone, servers = zones.closest(name)
 			continue
 		}
 
-		ip, err := resolveNS(m, steps)
-		if err != nil {
-			return nil, err
+		next, ttl := m.referral()
+		if next == zone || !inZone(next, zone) || !inZone(name, next) {
+			return Result{}, ErrBadReferral
 		}
-		servers = []string{ip.String()}
+		servers, err = m.nextServers(steps)
+		if err != nil {
+			return Result{}, err
+		}
+		zone = next
+		zones.set(zone, servers, ttl)
 	}
-	return nil, ErrTooManySteps
+	return Result{}, ErrTooManySteps
 }
 
-func resolveNS(m Message, steps *int) (net.IP, error) {
-	lastErr := ErrNoGlue
-
-	for _, ns := range m.Authority {
-		if ns.Type != TypeNS {
-			continue
-		}
-		ip, err := resolve(ns.Target, steps)
-		if err == nil {
-			return ip, nil
-		}
-		lastErr = err
-	}
-
-	return nil, lastErr
-}
-
-func ask(servers []string, name string) (Message, error) {
-	var lastErr error
+func ask(servers []string, name string, qtype uint16) (Message, error) {
+	lastErr := ErrNoAnswer
 	for _, server := range servers {
-		query := BuildQuery(uint16(rand.Uint32()), name)
-		reply, err := SendQuery(server+":53", query)
+		query := BuildQuery(uint16(rand.Uint32()), name, qtype)
+		reply, err := SendQuery(net.JoinHostPort(server, "53"), query)
 		if err != nil {
-			lastErr = err // timeout or bad reply: try the next one
+			lastErr = err
 			continue
 		}
-		return ParseMessage(reply)
+		m, err := ParseMessage(reply)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if rc := m.Header.RCode(); rc != RCodeOK && rc != RCodeNameError {
+			lastErr = ErrServerFailed
+			continue
+		}
+		return m, nil
 	}
 	return Message{}, lastErr
 }
 
-func (m Message) AnswerIP() net.IP {
-	for _, r := range m.Answers {
-		if r.Type == TypeA && len(r.Data) == 4 {
-			return net.IP(r.Data)
+// follow goes from name, through CNAMEs in this reply, to the records we want
+func (m Message) follow(name string, qtype uint16) (found, aliases []Record, last string) {
+	for range MaxAliases {
+		var alias *Record
+		for i, r := range m.Answers {
+			if !strings.EqualFold(r.Name, name) {
+				continue
+			}
+			if r.Type == qtype {
+				found = append(found, r)
+			} else if r.Type == TypeCNAME {
+				alias = &m.Answers[i]
+			}
 		}
+		if len(found) > 0 || alias == nil {
+			break
+		}
+		aliases = append(aliases, *alias)
+		name = strings.ToLower(alias.Target)
 	}
-	return nil
+	return found, aliases, name
 }
 
-func (m Message) CNAME() string {
-	for _, r := range m.Answers {
-		if r.Type == TypeCNAME {
-			return r.Target
-		}
+// nextServers uses glue, or looks up a name server's IP if there's none
+func (m Message) nextServers(steps *int) ([]string, error) {
+	if ips := m.glueIPs(); len(ips) > 0 {
+		return ips, nil
 	}
-	return ""
+	lastErr := ErrNoAnswer
+	for _, ns := range m.Authority {
+		if ns.Type != TypeNS {
+			continue
+		}
+		res, err := resolve(strings.ToLower(ns.Target), TypeA, steps)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if ips := ipv4s(res.Records); len(ips) > 0 {
+			return ips, nil
+		}
+		lastErr = ErrNoGlue
+	}
+	return nil, lastErr
 }
 
-func (m Message) GlueIPs() []net.IP {
-	var ips []net.IP
+func (m Message) glueIPs() []string {
+	var ips []string
 	for _, ns := range m.Authority {
 		if ns.Type != TypeNS {
 			continue
 		}
 		for _, r := range m.Additional {
-			if r.Type == TypeA && len(r.Data) == 4 && r.Name == ns.Target {
-				ips = append(ips, net.IP(r.Data))
+			if strings.EqualFold(r.Name, ns.Target) {
+				ips = append(ips, ipv4s([]Record{r})...)
 			}
 		}
 	}
 	return ips
+}
+
+func (m Message) hasSOA() bool {
+	for _, r := range m.Authority {
+		if r.Type == TypeSOA {
+			return true
+		}
+	}
+	return false
+}
+
+// smaller of the SOA's own TTL and the last 4 bytes of its data
+func (m Message) negativeTTL() uint32 {
+	for _, r := range m.Authority {
+		if r.Type == TypeSOA && len(r.Data) >= 4 {
+			return min(r.TTL, binary.BigEndian.Uint32(r.Data[len(r.Data)-4:]))
+		}
+	}
+	return 0
+}
+
+func ipv4s(records []Record) []string {
+	var ips []string
+	for _, r := range records {
+		if r.Type == TypeA && len(r.Data) == 4 {
+			ips = append(ips, net.IP(r.Data).String())
+		}
+	}
+	return ips
+}
+
+func minTTL(records []Record) uint32 {
+	ttl := records[0].TTL
+	for _, r := range records {
+		ttl = min(ttl, r.TTL)
+	}
+	return ttl
 }

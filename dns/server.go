@@ -1,0 +1,76 @@
+package dns
+
+import (
+	"bytes"
+	"errors"
+	"log"
+	"net"
+	"strings"
+	"time"
+)
+
+var cache = NewCache()
+var flight = newFlightGroup()
+
+func Serve(addr string) error {
+	conn, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	log.Println("listening on", addr)
+
+	buf := make([]byte, 512)
+	for {
+		n, client, err := conn.ReadFrom(buf)
+		if errors.Is(err, net.ErrClosed) {
+			return err
+		}
+		if err != nil {
+			log.Println("read:", err)
+			continue
+		}
+		log.Printf("got %d bytes from %s", n, client)
+		packet := bytes.Clone(buf[:n])
+		go func() {
+			if reply := handle(packet); reply != nil {
+				conn.WriteTo(reply, client)
+			}
+		}()
+	}
+}
+
+func handle(query []byte) []byte {
+	h, err := ParseHeader(query)
+	if err != nil || h.IsReply() || h.QDCount != 1 {
+		return nil // junk, ignore it
+	}
+	q, end, err := ParseQuestion(query)
+	if err != nil {
+		return nil
+	}
+
+	start := time.Now()
+	res, hit := cache.Get(q.Name, q.Type)
+	if !hit {
+		key := cacheKey{strings.ToLower(q.Name), q.Type}
+		res, err = flight.Do(key, func() (Result, error) {
+			if res, ok := cache.Get(q.Name, q.Type); ok {
+				return res, nil // someone finished just before us
+			}
+			log.Printf("resolving %s type %d", q.Name, q.Type)
+			res, err := Resolve(q.Name, q.Type)
+			if err == nil {
+				cache.Set(q.Name, q.Type, res)
+			}
+			return res, err
+		})
+		if err != nil {
+			log.Println(q.Name, err)
+			res = Result{RCode: RCodeServerFailure}
+		}
+	}
+
+	log.Printf("%s type %d hit=%t took %s", q.Name, q.Type, hit, time.Since(start))
+	return BuildReply(query, q, end, res)
+}

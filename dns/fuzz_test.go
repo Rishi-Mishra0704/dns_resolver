@@ -4,7 +4,7 @@ import "testing"
 
 func FuzzParse(f *testing.F) {
 	// seed with a real-looking packet so it starts from something valid
-	q := BuildQuery(1, "www.google.com")
+	q := BuildQuery(1, "www.google.com", TypeA)
 	f.Add(q)
 
 	f.Fuzz(func(t *testing.T, msg []byte) {

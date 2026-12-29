@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func BuildQuery(id uint16, name string) []byte {
+func BuildQuery(id uint16, name string, qtype uint16) []byte {
 	buf := make([]byte, 12, 512)
 	binary.BigEndian.PutUint16(buf[0:], id) // id
 	binary.BigEndian.PutUint16(buf[4:], 1)  // one question
@@ -20,7 +20,7 @@ func BuildQuery(id uint16, name string) []byte {
 	}
 
 	buf = append(buf, 0)
-	buf = binary.BigEndian.AppendUint16(buf, 1) // dns type eg A, CNAME, TXT etc
+	buf = binary.BigEndian.AppendUint16(buf, qtype)
 	buf = binary.BigEndian.AppendUint16(buf, 1) // class
 	return buf
 }

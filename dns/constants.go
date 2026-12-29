@@ -16,6 +16,9 @@ var (
 	ErrNoAnswer     = errors.New("no answer and no referral")
 
 	ErrNameNotFound = errors.New("name does not exist")
+
+	ErrServerFailed = errors.New("server could not answer")
+	ErrBadReferral  = errors.New("referral points outside the zone")
 )
 
 const (
@@ -32,6 +35,15 @@ const (
 )
 
 const (
-	RootServer = "198.41.0.4"
-	MaxSteps   = 20
+	RCodeOK            uint16 = 0
+	RCodeNameError     uint16 = 3
+	RCodeServerFailure uint16 = 2
 )
+
+const (
+	MaxSteps   = 20
+	MaxAliases = 10
+)
+
+// a, b and c root servers
+var RootServers = []string{"198.41.0.4", "170.247.170.2", "192.33.4.12"}
