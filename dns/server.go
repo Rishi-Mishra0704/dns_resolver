@@ -31,7 +31,6 @@ func Serve(addr string) error {
 			log.Println("read:", err)
 			continue
 		}
-		log.Printf("got %d bytes from %s", n, client)
 		packet := bytes.Clone(buf[:n])
 		go func() {
 			if reply := handle(packet); reply != nil {
@@ -72,6 +71,7 @@ func handle(query []byte) []byte {
 		if err != nil {
 			log.Println(q.Name, err)
 			res = Result{RCode: RCodeServerFailure}
+			result = "error"
 		}
 	}
 
