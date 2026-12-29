@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+// ReadName reads the name at off, and returns it with the offset just after it.
+// It needs the whole message because a compressed name can point back to an earlier part of the packet.
 func ReadName(msg []byte, off int) (string, int, error) {
 	var labels []string
 	next := -1 // where to continue after the name, set at the first pointer
@@ -47,15 +49,18 @@ func ReadName(msg []byte, off int) (string, int, error) {
 	}
 }
 
+// Record is one resource record from a reply.
 type Record struct {
 	Name   string
 	Type   uint16
 	Class  uint16
-	TTL    uint32
-	Data   []byte
-	Target string
+	TTL    uint32 // seconds
+	Data   []byte // raw data, a slice of the original packet
+	Target string // name the record points to, only set for NS and CNAME
 }
 
+// ParseRecord reads the record at off, and returns it with the offset just after it.
+// It decodes NS and CNAME targets here because they can be compressed, which needs the whole message.
 func ParseRecord(msg []byte, off int) (Record, int, error) {
 	name, off, err := ReadName(msg, off)
 	if err != nil {

@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// BuildQuery builds a query packet with one question. The name must not end in a dot,
+// and "recursion desired" is left off because we follow referrals ourselves.
 func BuildQuery(id uint16, name string, qtype uint16) []byte {
 	buf := make([]byte, 12, 512)
 	binary.BigEndian.PutUint16(buf[0:], id) // id
@@ -25,6 +27,7 @@ func BuildQuery(id uint16, name string, qtype uint16) []byte {
 	return buf
 }
 
+// SendQuery sends query to addr over UDP and returns the raw reply. It asks again over TCP if the reply was truncated.
 func SendQuery(addr string, query []byte) ([]byte, error) {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
@@ -58,6 +61,7 @@ func SendQuery(addr string, query []byte) ([]byte, error) {
 	return reply, nil
 }
 
+// sendTCP sends query to addr over TCP, where each message starts with a 2-byte length.
 func sendTCP(addr string, query []byte) ([]byte, error) {
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 	if err != nil {

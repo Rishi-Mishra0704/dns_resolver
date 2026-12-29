@@ -1,3 +1,4 @@
+// Command loadgen sends DNS queries to a server at a steady rate and prints how fast it answers.
 package main
 
 import (
@@ -14,16 +15,19 @@ import (
 	"dns_resolver/dns"
 )
 
+// names are the names queried, in turn.
 var names = []string{
 	"www.github.com", "www.google.com", "en.wikipedia.org",
 	"www.cloudflare.com", "www.reddit.com", "go.dev",
 }
 
+// job is one query for a worker to send.
 type job struct {
 	name string
 	at   time.Time // when it should have been sent
 }
 
+// main warms the server's cache, runs the load, and prints the totals and latencies.
 func main() {
 	addr := flag.String("addr", "127.0.0.1:53", "server to test")
 	qps := flag.Int("qps", 1000, "queries per second")
@@ -87,6 +91,8 @@ func main() {
 	fmt.Printf("p50  %s\np99  %s\nmax  %s\n", p(0.5), p(0.99), took[len(took)-1])
 }
 
+// work sends jobs over its own socket, one at a time, until the channel closes.
+// It returns the latency of each good reply and the number of failures.
 func work(addr string, jobs <-chan job) (took []time.Duration, failed int) {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
@@ -111,7 +117,8 @@ func work(addr string, jobs <-chan job) (took []time.Duration, failed int) {
 	return took, failed
 }
 
-// waitFor skips late replies to older queries
+// waitFor reads until the reply with this id arrives, skipping late replies to older queries.
+// It returns false on a read error, a timeout, or a reply that isn't RCodeOK.
 func waitFor(conn net.Conn, buf []byte, id uint16) bool {
 	for {
 		n, err := conn.Read(buf)

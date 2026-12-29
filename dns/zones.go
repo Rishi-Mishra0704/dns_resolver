@@ -8,19 +8,23 @@ import (
 
 const maxZoneTTL = 3600 // server IPs can change, so recheck hourly
 
+// zoneEntry holds the name server IPs for one zone.
 type zoneEntry struct {
 	servers []string
 	expires time.Time
 }
 
+// zoneCache remembers which servers run which zone, so lookups can skip the root. It is safe for concurrent use.
 type zoneCache struct {
 	mu      sync.RWMutex
-	entries map[string]zoneEntry
+	entries map[string]zoneEntry // keyed by lowercase zone name
 }
 
+// zones is the zone cache shared by all lookups.
 var zones = &zoneCache{entries: make(map[string]zoneEntry)}
 
-// closest tries www.github.com, then github.com, then com, then the root
+// closest returns the nearest known zone that name is in, and its servers.
+// It tries www.github.com, then github.com, then com, then the root.
 func (z *zoneCache) closest(name string) (string, []string) {
 	z.mu.RLock()
 	defer z.mu.RUnlock()
@@ -35,6 +39,7 @@ func (z *zoneCache) closest(name string) (string, []string) {
 	return "", RootServers
 }
 
+// set stores the servers for zone for ttl seconds, up to maxZoneTTL.
 func (z *zoneCache) set(zone string, servers []string, ttl uint32) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
@@ -44,6 +49,7 @@ func (z *zoneCache) set(zone string, servers []string, ttl uint32) {
 	}
 }
 
+// inZone reports whether name is zone itself or below it. Everything is in the root zone, "".
 func inZone(name, zone string) bool {
 	return zone == "" || name == zone || strings.HasSuffix(name, "."+zone)
 }

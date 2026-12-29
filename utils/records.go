@@ -1,3 +1,4 @@
+// Package utils has helpers for printing DNS records.
 package utils
 
 import (
@@ -6,6 +7,7 @@ import (
 	"net"
 )
 
+// PrintRecords prints one line per record, labelled with section. Types other than A, AAAA, NS and CNAME are skipped.
 func PrintRecords(section string, records []dns.Record) {
 	for _, r := range records {
 		switch r.Type {

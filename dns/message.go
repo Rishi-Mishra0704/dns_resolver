@@ -1,12 +1,14 @@
 package dns
 
+// Message is a parsed DNS message. The questions are skipped, not kept.
 type Message struct {
 	Header     Header
 	Answers    []Record
-	Authority  []Record
-	Additional []Record
+	Authority  []Record // NS records of a referral, or the SOA of a negative reply
+	Additional []Record // extra records, such as name server IPs (glue)
 }
 
+// ParseMessage reads a whole DNS message. It fails if any record is malformed.
 func ParseMessage(msg []byte) (Message, error) {
 	var m Message
 	var err error
@@ -40,6 +42,7 @@ func ParseMessage(msg []byte) (Message, error) {
 	return m, nil
 }
 
+// parseRecords reads count records starting at off, and returns them with the offset after the last one.
 func parseRecords(msg []byte, off int, count uint16) ([]Record, int, error) {
 	var records []Record
 	for i := 0; i < int(count); i++ {

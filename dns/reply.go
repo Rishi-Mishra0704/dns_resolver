@@ -5,13 +5,14 @@ import (
 	"strings"
 )
 
+// Question is what a client is asking for.
 type Question struct {
 	Name  string
 	Type  uint16
 	Class uint16
 }
 
-// ParseQuestion also returns where the question ends
+// ParseQuestion reads the first question in msg, and also returns the offset where it ends.
 func ParseQuestion(msg []byte) (Question, int, error) {
 	name, off, err := ReadName(msg, HeaderSize)
 	if err != nil {
@@ -27,6 +28,8 @@ func ParseQuestion(msg []byte) (Question, int, error) {
 	}, off + QuestionTail, nil
 }
 
+// BuildReply builds the reply to query, where end is the offset at which question q ends.
+// If the answers don't fit in 512 bytes it sends none and sets the truncated flag.
 func BuildReply(query []byte, q Question, end int, res Result) []byte {
 	buf := make([]byte, 0, 512)
 	buf = append(buf, query[:end]...) // their header and question, copied back
@@ -52,6 +55,7 @@ func BuildReply(query []byte, q Question, end int, res Result) []byte {
 	return buf
 }
 
+// appendRecord adds r to buf in packet form. A name equal to qname becomes a pointer to the question.
 func appendRecord(buf []byte, r Record, qname string) []byte {
 	if strings.EqualFold(r.Name, qname) {
 		buf = append(buf, 0xC0, HeaderSize) // the pointer trick: name is at byte 12
@@ -70,6 +74,7 @@ func appendRecord(buf []byte, r Record, qname string) []byte {
 	return append(buf, data...)
 }
 
+// appendName adds name to buf as length-prefixed labels, without compression.
 func appendName(buf []byte, name string) []byte {
 	if name != "" {
 		for _, label := range strings.Split(name, ".") {

@@ -7,18 +7,22 @@ import (
 	"strings"
 )
 
+// Result is the outcome of a lookup. A name that doesn't exist is a Result with an RCode, not an error.
 type Result struct {
-	Records []Record
-	RCode   uint16 // 0 = ok, 3 = name doesn't exist
-	TTL     uint32 // seconds we can cache this
+	Records []Record // any CNAMEs followed, then the records asked for
+	RCode   uint16   // 0 = ok, 3 = name doesn't exist
+	TTL     uint32   // seconds we can cache this
 }
 
+// Resolve looks up name without using the answer cache, starting from the closest zone we already know.
 func Resolve(name string, qtype uint16) (Result, error) {
 	steps := 0
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
 	return resolve(name, qtype, &steps)
 }
 
+// resolve does the work for Resolve. steps is shared with nested name server lookups, so together
+// they can't go past MaxSteps.
 func resolve(name string, qtype uint16, steps *int) (Result, error) {
 	zone, servers := zones.closest(name)
 
@@ -66,6 +70,7 @@ func resolve(name string, qtype uint16, steps *int) (Result, error) {
 	return Result{}, ErrTooManySteps
 }
 
+// ask tries each server in turn and returns the first usable reply, or the last error if there is none.
 func ask(servers []string, name string, qtype uint16) (Message, error) {
 	lastErr := ErrNoAnswer
 	for _, server := range servers {
@@ -135,6 +140,7 @@ func (m Message) nextServers(steps *int) ([]string, error) {
 	return nil, lastErr
 }
 
+// glueIPs returns the IPv4 addresses the reply includes for the name servers it refers to.
 func (m Message) glueIPs() []string {
 	var ips []string
 	for _, ns := range m.Authority {
@@ -150,6 +156,7 @@ func (m Message) glueIPs() []string {
 	return ips
 }
 
+// hasSOA reports whether the authority section has an SOA record, which means there is no record to find.
 func (m Message) hasSOA() bool {
 	for _, r := range m.Authority {
 		if r.Type == TypeSOA {
@@ -159,7 +166,8 @@ func (m Message) hasSOA() bool {
 	return false
 }
 
-// smaller of the SOA's own TTL and the last 4 bytes of its data
+// negativeTTL says how long to cache a "doesn't exist" reply: the smaller of the SOA's own TTL
+// and the last 4 bytes of its data. It returns 0 if there is no SOA.
 func (m Message) negativeTTL() uint32 {
 	for _, r := range m.Authority {
 		if r.Type == TypeSOA && len(r.Data) >= 4 {
@@ -169,6 +177,7 @@ func (m Message) negativeTTL() uint32 {
 	return 0
 }
 
+// ipv4s returns the addresses in the A records as strings, and skips other types.
 func ipv4s(records []Record) []string {
 	var ips []string
 	for _, r := range records {
@@ -179,6 +188,7 @@ func ipv4s(records []Record) []string {
 	return ips
 }
 
+// minTTL returns the smallest TTL in records, which must not be empty.
 func minTTL(records []Record) uint32 {
 	ttl := records[0].TTL
 	for _, r := range records {

@@ -2,6 +2,7 @@ package dns
 
 import "testing"
 
+// FuzzParse checks that no input makes the parsers panic or lets a name end past the packet.
 func FuzzParse(f *testing.F) {
 	// seed with a real-looking packet so it starts from something valid
 	q := BuildQuery(1, "www.google.com", TypeA)

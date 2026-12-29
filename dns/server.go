@@ -10,9 +10,13 @@ import (
 	"time"
 )
 
-var cache = NewCache()
-var flight = newFlightGroup()
+// State shared by all client requests.
+var (
+	cache  = NewCache()
+	flight = newFlightGroup() // joins identical lookups that arrive together
+)
 
+// Serve answers DNS queries over UDP on addr, each in its own goroutine. It only returns on error.
 func Serve(addr string) error {
 	conn, err := net.ListenPacket("udp", addr)
 	if err != nil {
@@ -40,6 +44,7 @@ func Serve(addr string) error {
 	}
 }
 
+// handle answers one query from the cache or by resolving it. It returns nil if the packet should be ignored.
 func handle(query []byte) []byte {
 	h, err := ParseHeader(query)
 	if err != nil || h.IsReply() || h.QDCount != 1 {
