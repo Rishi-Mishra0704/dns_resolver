@@ -1,0 +1,7 @@
+apiVersion: 1
+
+providers:
+  - name: dns-resolver
+    type: file
+    options:
+      path: /etc/grafana/dashboards

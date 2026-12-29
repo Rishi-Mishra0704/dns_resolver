@@ -1,1 +1,5 @@
 brag*
+*.exe
+*.test
+*.out
+*.prof
