@@ -2,6 +2,7 @@ package main
 
 import (
 	"dns_resolver/dns"
+	"dns_resolver/metrics"
 	"dns_resolver/utils"
 	"fmt"
 	"log"
@@ -20,9 +21,9 @@ const listenAddr = "127.0.0.1:53"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		go func() { log.Fatal(metrics.ServeMetrics(":2112")) }()
 		log.Fatal(dns.Serve(listenAddr))
 	}
-
 	if len(os.Args) > 2 && os.Args[1] == "ask" {
 		query := dns.BuildQuery(1234, os.Args[2], dns.TypeA)
 		reply, err := dns.SendQuery(listenAddr, query)

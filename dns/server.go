@@ -2,6 +2,7 @@ package dns
 
 import (
 	"bytes"
+	"dns_resolver/metrics"
 	"errors"
 	"log"
 	"net"
@@ -51,8 +52,11 @@ func handle(query []byte) []byte {
 	}
 
 	start := time.Now()
+
 	res, hit := cache.Get(q.Name, q.Type)
+	result := "hit"
 	if !hit {
+		result = "miss"
 		key := cacheKey{strings.ToLower(q.Name), q.Type}
 		res, err = flight.Do(key, func() (Result, error) {
 			if res, ok := cache.Get(q.Name, q.Type); ok {
@@ -71,6 +75,7 @@ func handle(query []byte) []byte {
 		}
 	}
 
-	log.Printf("%s type %d hit=%t took %s", q.Name, q.Type, hit, time.Since(start))
+	metrics.QueryDuration.WithLabelValues(result).Observe(time.Since(start).Seconds())
+
 	return BuildReply(query, q, end, res)
 }
