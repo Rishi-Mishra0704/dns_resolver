@@ -5,7 +5,10 @@ import "testing"
 // FuzzParse checks that no input makes the parsers panic or lets a name end past the packet.
 func FuzzParse(f *testing.F) {
 	// seed with a real-looking packet so it starts from something valid
-	q := BuildQuery(1, "www.google.com", TypeA)
+	q, err := BuildQuery(1, "www.google.com", TypeA)
+	if err != nil {
+		f.Fatal(err)
+	}
 	f.Add(q)
 
 	f.Fuzz(func(t *testing.T, msg []byte) {

@@ -14,11 +14,12 @@ var (
 	ErrRecordPastEnd   = errors.New("record runs past end")         // a record or question is cut off after its name
 
 	// Failed lookups: returned while resolving a name.
-	ErrNoGlue       = errors.New("referral has no glue IPs")         // no glue, and the last name server looked up had no IPv4 address
+	ErrBadName      = errors.New("name is not valid")                // a label is empty or over 63 bytes, or the name is over 253
+	ErrNoGlue       = errors.New("name server has no IPv4 address")  // no glue, and the last name server looked up had no IPv4 address
 	ErrTooManySteps = errors.New("too many steps")                   // the lookup used up MaxSteps
-	ErrNoAnswer     = errors.New("no answer and no referral")        // there was no server to ask, or no name server to look up
+	ErrNoAnswer     = errors.New("no answer and no referral")        // the reply has no records, SOA or referral
 	ErrServerFailed = errors.New("server could not answer")          // the last server tried sent an rcode other than ok or name error
-	ErrBadReferral  = errors.New("referral points outside the zone") // the referral is missing, leaves the zone, or gets no closer to the name
+	ErrBadReferral  = errors.New("referral points outside the zone") // the referral leaves the zone, or gets no closer to the name
 
 	ErrNameNotFound = errors.New("name does not exist") // never returned, a missing name is reported as RCodeNameError
 )

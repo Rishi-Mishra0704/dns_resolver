@@ -31,8 +31,14 @@ func main() {
 		go func() { log.Fatal(metrics.ServeMetrics(":2112")) }()
 		log.Fatal(dns.Serve(listenAddr))
 	}
-	if len(os.Args) > 2 && os.Args[1] == "ask" {
-		query := dns.BuildQuery(1234, os.Args[2], dns.TypeA)
+	if len(os.Args) > 1 && os.Args[1] == "ask" {
+		if len(os.Args) < 3 {
+			log.Fatal("usage: dns_resolver ask <name>")
+		}
+		query, err := dns.BuildQuery(1234, os.Args[2], dns.TypeA)
+		if err != nil {
+			log.Fatal(err)
+		}
 		reply, err := dns.SendQuery(listenAddr, query)
 		if err != nil {
 			log.Fatal(err)

@@ -54,12 +54,13 @@ func inZone(name, zone string) bool {
 	return zone == "" || name == zone || strings.HasSuffix(name, "."+zone)
 }
 
-// referral says which zone we're being sent to, and for how long that's valid
-func (m Message) referral() (string, uint32) {
+// referral says which zone we're being sent to, and for how long that's valid.
+// It returns false if the reply has no NS records.
+func (m Message) referral() (string, uint32, bool) {
 	for _, r := range m.Authority {
 		if r.Type == TypeNS {
-			return strings.ToLower(r.Name), r.TTL
+			return strings.ToLower(r.Name), r.TTL, true
 		}
 	}
-	return "", 0
+	return "", 0, false
 }

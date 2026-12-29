@@ -45,7 +45,7 @@ func resolve(name string, qtype uint16, steps *int) (Result, error) {
 
 		// name doesn't exist, or has no record of this type
 		if m.Header.RCode() == RCodeNameError || m.hasSOA() {
-			return Result{Records: chain, RCode: m.Header.RCode(), TTL: m.negativeTTL()}, nil
+			return Result{Records: chain, RCode: m.Header.RCode(), TTL: m.negativeTTL(chain)}, nil
 		}
 
 		// alias to somewhere else: back to the root
@@ -56,7 +56,10 @@ func resolve(name string, qtype uint16, steps *int) (Result, error) {
 			continue
 		}
 
-		next, ttl := m.referral()
+		next, ttl, ok := m.referral()
+		if !ok {
+			return Result{}, ErrNoAnswer
+		}
 		if next == zone || !inZone(next, zone) || !inZone(name, next) {
 			return Result{}, ErrBadReferral
 		}
@@ -74,7 +77,10 @@ func resolve(name string, qtype uint16, steps *int) (Result, error) {
 func ask(servers []string, name string, qtype uint16) (Message, error) {
 	lastErr := ErrNoAnswer
 	for _, server := range servers {
-		query := BuildQuery(uint16(rand.Uint32()), name, qtype)
+		query, err := BuildQuery(uint16(rand.Uint32()), name, qtype)
+		if err != nil {
+			return Message{}, err
+		}
 		reply, err := SendQuery(net.JoinHostPort(server, "53"), query)
 		if err != nil {
 			lastErr = err
@@ -167,11 +173,16 @@ func (m Message) hasSOA() bool {
 }
 
 // negativeTTL says how long to cache a "doesn't exist" reply: the smaller of the SOA's own TTL
-// and the last 4 bytes of its data. It returns 0 if there is no SOA.
-func (m Message) negativeTTL() uint32 {
+// and the last 4 bytes of its data, but never longer than the CNAMEs in chain last.
+// It returns 0 if there is no SOA.
+func (m Message) negativeTTL(chain []Record) uint32 {
 	for _, r := range m.Authority {
 		if r.Type == TypeSOA && len(r.Data) >= 4 {
-			return min(r.TTL, binary.BigEndian.Uint32(r.Data[len(r.Data)-4:]))
+			ttl := min(r.TTL, binary.BigEndian.Uint32(r.Data[len(r.Data)-4:]))
+			for _, c := range chain {
+				ttl = min(ttl, c.TTL)
+			}
+			return ttl
 		}
 	}
 	return 0

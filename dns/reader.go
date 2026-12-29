@@ -81,7 +81,6 @@ func ParseRecord(msg []byte, off int) (Record, int, error) {
 		return Record{}, 0, ErrRecordPastEnd
 	}
 	r.Data = msg[off : off+rdlen]
-	r.Data = msg[off : off+rdlen]
 
 	if r.Type == TypeNS || r.Type == TypeCNAME {
 		target, _, err := ReadName(msg, off)

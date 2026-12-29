@@ -9,22 +9,38 @@ import (
 	"time"
 )
 
-// BuildQuery builds a query packet with one question. The name must not end in a dot,
-// and "recursion desired" is left off because we follow referrals ourselves.
-func BuildQuery(id uint16, name string, qtype uint16) []byte {
+// BuildQuery builds a query packet with one question, or returns ErrBadName if name can't be sent.
+// "Recursion desired" is left off because we follow referrals ourselves.
+func BuildQuery(id uint16, name string, qtype uint16) ([]byte, error) {
+	name = strings.TrimSuffix(name, ".")
+	if !validName(name) {
+		return nil, ErrBadName
+	}
+
 	buf := make([]byte, 12, 512)
 	binary.BigEndian.PutUint16(buf[0:], id) // id
 	binary.BigEndian.PutUint16(buf[4:], 1)  // one question
 
-	for _, label := range strings.Split(name, ".") {
-		buf = append(buf, byte(len(label)))
-		buf = append(buf, label...)
-	}
-
-	buf = append(buf, 0)
+	buf = appendName(buf, name)
 	buf = binary.BigEndian.AppendUint16(buf, qtype)
 	buf = binary.BigEndian.AppendUint16(buf, 1) // class
-	return buf
+	return buf, nil
+}
+
+// validName reports whether name fits DNS size limits. The empty name is the root, so it is valid.
+func validName(name string) bool {
+	if name == "" {
+		return true
+	}
+	if len(name) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+	}
+	return true
 }
 
 // SendQuery sends query to addr over UDP and returns the raw reply. It asks again over TCP if the reply was truncated.

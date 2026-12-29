@@ -37,9 +37,12 @@ func main() {
 
 	// warm the cache, so the load stays on our server
 	for _, name := range names {
-		var err error
+		query, err := dns.BuildQuery(1, name, dns.TypeA)
+		if err != nil {
+			log.Fatal(err)
+		}
 		for range 3 {
-			if _, err = dns.SendQuery(*addr, dns.BuildQuery(1, name, dns.TypeA)); err == nil {
+			if _, err = dns.SendQuery(*addr, query); err == nil {
 				break
 			}
 		}
@@ -71,11 +74,20 @@ func main() {
 	const tick = 10 * time.Millisecond
 	begin := time.Now()
 	sent := 0
+	slept := begin // when we last went to sleep
 	for time.Since(begin) < *length {
-		due := int(time.Since(begin).Seconds() * float64(*qps))
+		now := time.Now()
+		due := int(now.Sub(begin).Seconds() * float64(*qps))
 		for ; sent < due; sent++ {
-			jobs <- job{names[sent%len(names)], time.Now()}
+			// a full queue held this one up: count from when it was due.
+			// otherwise we were only asleep, and that isn't the server's fault
+			at := begin.Add(time.Duration(float64(sent) / float64(*qps) * float64(time.Second)))
+			if at.After(slept) {
+				at = now
+			}
+			jobs <- job{names[sent%len(names)], at}
 		}
+		slept = time.Now()
 		time.Sleep(tick)
 	}
 	close(jobs)
@@ -104,7 +116,12 @@ func work(addr string, jobs <-chan job) (took []time.Duration, failed int) {
 	for j := range jobs {
 		id := uint16(rand.Uint32())
 		conn.SetDeadline(time.Now().Add(time.Second))
-		if _, err := conn.Write(dns.BuildQuery(id, j.name, dns.TypeA)); err != nil {
+		query, err := dns.BuildQuery(id, j.name, dns.TypeA)
+		if err != nil {
+			failed++
+			continue
+		}
+		if _, err := conn.Write(query); err != nil {
 			failed++
 			continue
 		}
