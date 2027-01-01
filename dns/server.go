@@ -57,30 +57,44 @@ func handle(query []byte) []byte {
 
 	start := time.Now()
 
-	res, hit := cache.Get(q.Name, q.Type)
+	key := cacheKey{strings.ToLower(q.Name), q.Type}
+	res, hit, refresh := cache.Get(q.Name, q.Type)
 	result := "hit"
+	if refresh {
+		go flight.Do(key, func() (Result, error) {
+			return resolveAndStore(q.Name, q.Type)
+		})
+	}
 	if !hit {
 		result = "miss"
-		key := cacheKey{strings.ToLower(q.Name), q.Type}
 		res, err = flight.Do(key, func() (Result, error) {
-			if res, ok := cache.Get(q.Name, q.Type); ok {
+			if res, ok, _ := cache.Get(q.Name, q.Type); ok {
 				return res, nil // someone finished just before us
 			}
-			log.Printf("resolving %s type %d", q.Name, q.Type)
-			res, err := Resolve(q.Name, q.Type)
-			if err == nil {
-				cache.Set(q.Name, q.Type, res)
-			}
-			return res, err
+			return resolveAndStore(q.Name, q.Type)
 		})
 		if err != nil {
-			log.Println(q.Name, err)
-			res = Result{RCode: RCodeServerFailure}
 			result = "error"
+			if res, hit, _ = cache.Get(q.Name, q.Type); !hit { // no old answer to fall back on
+				res = Result{RCode: RCodeServerFailure}
+			}
 		}
 	}
 
 	metrics.QueryDuration.WithLabelValues(result).Observe(time.Since(start).Seconds())
 
 	return BuildReply(query, q, end, res)
+}
+
+// resolveAndStore looks a name up and caches the answer, or marks the old one as failed to refresh.
+func resolveAndStore(name string, qtype uint16) (Result, error) {
+	log.Printf("resolving %s type %d", name, qtype)
+	res, err := Resolve(name, qtype)
+	if err != nil {
+		log.Println("failed:", name, err)
+		cache.MarkFailed(name, qtype)
+		return res, err
+	}
+	cache.Set(name, qtype, res)
+	return res, nil
 }

@@ -3,3 +3,6 @@ brag*
 *.test
 *.out
 *.prof
+*.wav
+*.mp3
+*.png
