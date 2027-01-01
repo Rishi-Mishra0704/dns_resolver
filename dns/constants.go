@@ -13,15 +13,8 @@ var (
 	ErrTooManyJumps    = errors.New("too many pointers")            // a name follows more than 10 pointers, likely a loop
 	ErrRecordPastEnd   = errors.New("record runs past end")         // a record or question is cut off after its name
 
-	// Failed lookups: returned while resolving a name.
-	ErrBadName      = errors.New("name is not valid")                // a label is empty or over 63 bytes, or the name is over 253
-	ErrNoGlue       = errors.New("name server has no IPv4 address")  // no glue, and the last name server looked up had no IPv4 address
-	ErrTooManySteps = errors.New("too many steps")                   // the lookup used up MaxSteps
-	ErrNoAnswer     = errors.New("no answer and no referral")        // the reply has no records, SOA or referral
-	ErrServerFailed = errors.New("server could not answer")          // the last server tried sent an rcode other than ok or name error
-	ErrBadReferral  = errors.New("referral points outside the zone") // the referral leaves the zone, or gets no closer to the name
-
-	ErrNameNotFound = errors.New("name does not exist") // never returned, a missing name is reported as RCodeNameError
+	// Bad input: returned while building a query.
+	ErrBadName = errors.New("name is not valid") // a label is empty or over 63 bytes, or the name is over 253
 )
 
 // Record types, as numbered in DNS packets.
@@ -45,12 +38,3 @@ const (
 	RCodeNameError     uint16 = 3 // name doesn't exist (NXDOMAIN)
 	RCodeServerFailure uint16 = 2 // SERVFAIL
 )
-
-// Limits that stop a bad domain from looping a lookup.
-const (
-	MaxSteps   = 20 // rounds of asking servers per lookup, shared with nested lookups
-	MaxAliases = 10 // CNAMEs followed inside one reply
-)
-
-// RootServers holds the IPv4 addresses of the a, b and c root servers.
-var RootServers = []string{"198.41.0.4", "170.247.170.2", "192.33.4.12"}

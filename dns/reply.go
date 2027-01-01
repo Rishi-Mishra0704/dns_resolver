@@ -28,22 +28,22 @@ func ParseQuestion(msg []byte) (Question, int, error) {
 	}, off + QuestionTail, nil
 }
 
-// BuildReply builds the reply to query, where end is the offset at which question q ends.
+// BuildReply builds the reply to query from rcode and records, where end is the offset at which question q ends.
 // If the answers don't fit in 512 bytes it sends none and sets the truncated flag.
-func BuildReply(query []byte, q Question, end int, res Result) []byte {
+func BuildReply(query []byte, q Question, end int, rcode uint16, records []Record) []byte {
 	buf := make([]byte, 0, 512)
 	buf = append(buf, query[:end]...) // their header and question, copied back
 
 	flags := uint16(1<<15 | 1<<7)                          // it's a reply, recursion available
 	flags |= binary.BigEndian.Uint16(query[2:]) & (1 << 8) // copy their "recursion desired"
-	flags |= res.RCode
+	flags |= rcode
 
 	binary.BigEndian.PutUint16(buf[2:], flags)
-	binary.BigEndian.PutUint16(buf[6:], uint16(len(res.Records)))
+	binary.BigEndian.PutUint16(buf[6:], uint16(len(records)))
 	binary.BigEndian.PutUint16(buf[8:], 0)
 	binary.BigEndian.PutUint16(buf[10:], 0)
 
-	for _, r := range res.Records {
+	for _, r := range records {
 		buf = appendRecord(buf, r, q.Name)
 	}
 

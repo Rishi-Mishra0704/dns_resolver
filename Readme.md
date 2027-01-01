@@ -37,6 +37,19 @@ flowchart TD
     E -- "answer, or doesn't exist" --> S[Store it] --> R
 ```
 
+## Layout
+
+| Folder | What's in it |
+| --- | --- |
+| `dns` | builds, parses and sends packets |
+| `resolver` | follows referrals from the root, and remembers each zone's servers |
+| `server` | the UDP server, its answer cache, and shared lookups |
+| `metrics` | Prometheus metrics |
+| `utils` | prints records |
+| `cmd/loadgen` | the load generator |
+
+`server` uses `resolver`, and `resolver` uses `dns`, never the other way round.
+
 ## Setup
 
 You need:

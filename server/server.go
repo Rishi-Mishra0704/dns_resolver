@@ -1,8 +1,10 @@
-package dns
+package server
 
 import (
 	"bytes"
+	"dns_resolver/dns"
 	"dns_resolver/metrics"
+	"dns_resolver/resolver"
 	"errors"
 	"log"
 	"net"
@@ -46,11 +48,11 @@ func Serve(addr string) error {
 
 // handle answers one query from the cache or by resolving it. It returns nil if the packet should be ignored.
 func handle(query []byte) []byte {
-	h, err := ParseHeader(query)
+	h, err := dns.ParseHeader(query)
 	if err != nil || h.IsReply() || h.QDCount != 1 {
 		return nil // junk, ignore it
 	}
-	q, end, err := ParseQuestion(query)
+	q, end, err := dns.ParseQuestion(query)
 	if err != nil {
 		return nil
 	}
@@ -61,13 +63,13 @@ func handle(query []byte) []byte {
 	res, hit, refresh := cache.Get(q.Name, q.Type)
 	result := "hit"
 	if refresh {
-		go flight.Do(key, func() (Result, error) {
+		go flight.Do(key, func() (resolver.Result, error) {
 			return resolveAndStore(q.Name, q.Type)
 		})
 	}
 	if !hit {
 		result = "miss"
-		res, err = flight.Do(key, func() (Result, error) {
+		res, err = flight.Do(key, func() (resolver.Result, error) {
 			if res, ok, _ := cache.Get(q.Name, q.Type); ok {
 				return res, nil // someone finished just before us
 			}
@@ -76,20 +78,20 @@ func handle(query []byte) []byte {
 		if err != nil {
 			result = "error"
 			if res, hit, _ = cache.Get(q.Name, q.Type); !hit { // no old answer to fall back on
-				res = Result{RCode: RCodeServerFailure}
+				res = resolver.Result{RCode: dns.RCodeServerFailure}
 			}
 		}
 	}
 
 	metrics.QueryDuration.WithLabelValues(result).Observe(time.Since(start).Seconds())
 
-	return BuildReply(query, q, end, res)
+	return dns.BuildReply(query, q, end, res.RCode, res.Records)
 }
 
 // resolveAndStore looks a name up and caches the answer, or marks the old one as failed to refresh.
-func resolveAndStore(name string, qtype uint16) (Result, error) {
+func resolveAndStore(name string, qtype uint16) (resolver.Result, error) {
 	log.Printf("resolving %s type %d", name, qtype)
-	res, err := Resolve(name, qtype)
+	res, err := resolver.Resolve(name, qtype)
 	if err != nil {
 		log.Println("failed:", name, err)
 		cache.MarkFailed(name, qtype)

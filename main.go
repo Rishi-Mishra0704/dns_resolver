@@ -5,6 +5,8 @@ package main
 import (
 	"dns_resolver/dns"
 	"dns_resolver/metrics"
+	"dns_resolver/resolver"
+	"dns_resolver/server"
 	"dns_resolver/utils"
 	"fmt"
 	"log"
@@ -29,7 +31,7 @@ const (
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		go func() { log.Fatal(metrics.ServeMetrics(":2112")) }()
-		log.Fatal(dns.Serve(listenAddr))
+		log.Fatal(server.Serve(listenAddr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "ask" {
 		if len(os.Args) < 3 {
@@ -57,7 +59,7 @@ func main() {
 		name = os.Args[1]
 	}
 
-	res, err := dns.Resolve(name, dns.TypeA)
+	res, err := resolver.Resolve(name, dns.TypeA)
 	if err != nil {
 		log.Fatal(err)
 	}

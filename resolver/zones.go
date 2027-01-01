@@ -1,6 +1,7 @@
-package dns
+package resolver
 
 import (
+	"dns_resolver/dns"
 	"strings"
 	"sync"
 	"time"
@@ -56,9 +57,9 @@ func inZone(name, zone string) bool {
 
 // referral says which zone we're being sent to, and for how long that's valid.
 // It returns false if the reply has no NS records.
-func (m Message) referral() (string, uint32, bool) {
+func referral(m dns.Message) (string, uint32, bool) {
 	for _, r := range m.Authority {
-		if r.Type == TypeNS {
+		if r.Type == dns.TypeNS {
 			return strings.ToLower(r.Name), r.TTL, true
 		}
 	}

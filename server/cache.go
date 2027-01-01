@@ -1,6 +1,7 @@
-package dns
+package server
 
 import (
+	"dns_resolver/resolver"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +25,7 @@ type cacheKey struct {
 
 // cacheEntry is a cached result and the time span it is good for.
 type cacheEntry struct {
-	res         Result
+	res         resolver.Result
 	stored      time.Time
 	expires     time.Time
 	nextRefresh atomic.Int64 // unix nanoseconds, when the next refresh may start
@@ -45,18 +46,18 @@ func NewCache() *Cache {
 // Get returns the cached result with its TTLs reduced by its age. An expired result is only
 // returned if refreshing it failed, and for at most staleFor. refresh tells this caller, and
 // no other, to refresh the entry.
-func (c *Cache) Get(name string, qtype uint16) (res Result, hit, refresh bool) {
+func (c *Cache) Get(name string, qtype uint16) (res resolver.Result, hit, refresh bool) {
 	c.mu.RLock()
 	e, ok := c.entries[cacheKey{strings.ToLower(name), qtype}]
 	c.mu.RUnlock()
 	if !ok {
-		return Result{}, false, false
+		return resolver.Result{}, false, false
 	}
 
 	now := time.Now()
 	expired := !now.Before(e.expires)
 	if expired && (!e.failed.Load() || now.After(e.expires.Add(staleFor))) {
-		return Result{}, false, false
+		return resolver.Result{}, false, false
 	}
 
 	age := uint32(now.Sub(e.stored).Seconds())
@@ -85,7 +86,7 @@ func (c *Cache) Get(name string, qtype uint16) (res Result, hit, refresh bool) {
 }
 
 // Set stores a result for its TTL, up to maxCacheTTL. A result with TTL 0 is not stored.
-func (c *Cache) Set(name string, qtype uint16, res Result) {
+func (c *Cache) Set(name string, qtype uint16, res resolver.Result) {
 	if res.TTL == 0 {
 		return
 	}

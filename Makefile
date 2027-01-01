@@ -1,6 +1,6 @@
 NAME ?= www.github.com
 
-.PHONY: run test fuzz build tidy
+.PHONY: run test fuzz build tidy serve
 
 run:
 	go run . $(NAME)
@@ -16,3 +16,6 @@ build:
 
 tidy:
 	go mod tidy
+
+serve:
+	go run . serve 

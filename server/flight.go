@@ -1,11 +1,14 @@
-package dns
+package server
 
-import "sync"
+import (
+	"dns_resolver/resolver"
+	"sync"
+)
 
 // call is one lookup in progress. res and err may only be read after done is closed.
 type call struct {
 	done chan struct{} // closed when the answer is ready
-	res  Result
+	res  resolver.Result
 	err  error
 }
 
@@ -21,7 +24,7 @@ func newFlightGroup() *flightGroup {
 }
 
 // Do runs lookup, or if one is already running for key, waits and returns that one's result.
-func (g *flightGroup) Do(key cacheKey, lookup func() (Result, error)) (Result, error) {
+func (g *flightGroup) Do(key cacheKey, lookup func() (resolver.Result, error)) (resolver.Result, error) {
 	g.mu.Lock()
 	if c, ok := g.calls[key]; ok { // someone's already on it, wait for them
 		g.mu.Unlock()
